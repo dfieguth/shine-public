@@ -9,7 +9,7 @@ It shares one Supabase database with the **shine-admin** staff tool. Everything 
 - **Schedule and registration class list:** the `classes` table (active classes only).
 - **Homepage wording, registration switches and meeting details:** Admin → Site Content.
 - **Team, testimonials, announcements, policies, photos:** their own admin screens.
-- **Recital:** the tickets page at `/tickets` and an optional banner on the main page are both set in Admin → Recital → Tickets Page (wording needs migration 46).
+- **Recital:** the tickets page at `/tickets` and an optional banner on the main page are both set in Admin → Recital → Tickets Page (wording needs migration 46). A family gets one ticket per guest ("Admit 1", "Ticket 2 of 6") on screen, when printed, and in the confirmation email, so a group can arrive separately. The confirmation email uses the chosen show's own wording when Corrie has set one (migration 48).
 - **Photos:** the main page shows a highlights slideshow, one photo at a time: each shows for a few seconds (3 to 6, set in the admin; 4.5 until changed), then cross-fades to the next (0.5 to 2 seconds, also set in the admin; 1.8 until changed) (arrows, dots and swiping move it by hand; it pauses on hover or keyboard focus, has a pause button, and stays still for visitors who ask for reduced motion) (the photos ticked "Main page" in the admin, or the first 10 if none are ticked). Every photo not hidden is on the Gallery page at `/gallery`. Both load the small copies and open a larger copy on click.
 - **Recital tickets (`/tickets`):** Admin → Recital Tickets.
 
