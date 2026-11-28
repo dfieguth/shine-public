@@ -1503,7 +1503,9 @@ function PolicyBody({ text }) {
 
 const BLANK_TICKET_FORM = { parent_name: '', email: '', phone: '', student_name: '', show_id: '', ticket_count: '2', access_code: '' }
 
-// The printable ticket a family gets after reserving. The show TIME is
+// The printable tickets a family gets after reserving: ONE PER GUEST,
+// each "Admit 1" and numbered "Ticket 2 of 6", so a group arriving at
+// different times can split them up. The show TIME is
 // the biggest thing on it on purpose: ushers are mainly checking that a
 // family is at the right performance. Nothing relies on background
 // colors, because browsers leave those out when printing by default.
@@ -1511,16 +1513,16 @@ const BLANK_TICKET_FORM = { parent_name: '', email: '', phone: '', student_name:
 const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 const TICKET_PRINT_CSS = `
   body{font-family:Georgia,'Times New Roman',serif;margin:24px;color:#1c2250}
-  .ticket{display:flex;border:3px solid #1c2250;border-radius:14px;margin:0 0 22px;max-width:760px}
-  .t-main{flex:1;padding:18px 22px;min-width:0}
+  .ticket{display:flex;border:3px solid #1c2250;border-radius:14px;margin:0 0 14px;max-width:760px;page-break-inside:avoid;break-inside:avoid}
+  .t-main{flex:1;padding:12px 20px;min-width:0}
   .t-brand{font-size:12px;letter-spacing:.14em;text-transform:uppercase;font-weight:700}
   .t-show{font-size:19px;font-weight:700;margin:6px 0 2px;overflow-wrap:anywhere}
-  .t-time{font-size:64px;font-weight:700;line-height:1.02;margin:4px 0 2px}
+  .t-time{font-size:46px;font-weight:700;line-height:1.02;margin:2px 0}
   .t-date{font-size:19px}
   .t-fam{font-size:14px;margin-top:10px;color:#333;overflow-wrap:anywhere}
-  .t-stub{width:150px;border-left:3px dashed #1c2250;padding:18px 12px;text-align:center;display:flex;flex-direction:column;justify-content:center}
+  .t-stub{width:150px;border-left:3px dashed #1c2250;padding:12px 10px;text-align:center;display:flex;flex-direction:column;justify-content:center}
   .t-admit{font-size:12px;letter-spacing:.14em;text-transform:uppercase;font-weight:700}
-  .t-count{font-size:68px;font-weight:700;line-height:1}
+  .t-count{font-size:52px;font-weight:700;line-height:1}
   .t-seats{font-size:13px}
   .t-note{font-size:11px;color:#555;margin-top:10px}
   .hint{font-size:13px;color:#555;max-width:760px}
@@ -1530,10 +1532,10 @@ function ticketDateText(showDate) {
   return showDate ? new Date(showDate + 'T00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : ''
 }
 function printRecitalTicket(tk) {
-  const n = Number(tk.count) || 0
+  const n = Math.min(50, Number(tk.count) || 0)
   const w = window.open('', '_blank')
-  if (!w) { alert('Your browser blocked the print window. Allow pop-ups for this site and try again, or take a screenshot of your ticket instead.'); return }
-  w.document.write(`<!doctype html><html><head><title>Shine recital ticket</title><style>${TICKET_PRINT_CSS}</style></head><body>
+  if (!w) { alert('Your browser blocked the print window. Allow pop-ups for this site and try again, or take a screenshot of your tickets instead.'); return }
+  const one = (k) => `
     <div class="ticket">
       <div class="t-main">
         <div class="t-brand">Shine Dance Studio · Recital Ticket</div>
@@ -1544,14 +1546,35 @@ function printRecitalTicket(tk) {
       </div>
       <div class="t-stub">
         <div class="t-admit">Admit</div>
-        <div class="t-count">${n}</div>
-        <div class="t-seats">${n === 1 ? 'guest' : 'guests'}</div>
+        <div class="t-count">1</div>
+        <div class="t-seats">Ticket ${k} of ${n}</div>
         <div class="t-note">Good for this show only</div>
       </div>
-    </div>
-    <p class="hint">Print this page and bring it with you, or show it on your phone at the door.</p>
+    </div>`
+  w.document.write(`<!doctype html><html><head><title>Shine recital tickets</title><style>${TICKET_PRINT_CSS}</style></head><body>
+    ${Array.from({ length: n }, (_, i) => one(i + 1)).join('')}
+    <p class="hint">${n === 1 ? 'Print this page and bring it with you, or show it on your phone at the door.' : `Your ${n} tickets, one for each guest. Print and cut them apart so each person has their own, or show them on your phone at the door.`}</p>
   </body></html>`)
   w.document.close(); w.focus(); w.print()
+}
+
+// How a show is named on the page. Corrie often puts the day in the show's
+// name ("Saturday Feb 20th"), so the date is only added when the name does
+// not already mention the month, and the time only when the name does not
+// already include it.
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+function showLabel(s, sep = ' · ') {
+  const name = String(s?.name || '')
+  const low = name.toLowerCase()
+  const parts = [name]
+  if (s?.show_date) {
+    const m = Number(String(s.show_date).slice(5, 7))
+    if (!(m >= 1 && m <= 12 && low.includes(MONTHS[m - 1]))) {
+      parts.push(new Date(s.show_date + 'T00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))
+    }
+  }
+  if (s?.show_time && !low.replace(/\s+/g, '').includes(String(s.show_time).toLowerCase().replace(/\s+/g, ''))) parts.push(s.show_time)
+  return parts.filter(Boolean).join(sep)
 }
 
 function TicketsPage() {
@@ -1708,22 +1731,26 @@ function TicketsPage() {
                 )}
                 {outcome.confirmedCount > 0 && (
                   <>
-                    <div style={{ display: 'flex', border: '3px solid var(--navy, #1c2250)', borderRadius: 14, margin: '20px auto 20px', maxWidth: 520, textAlign: 'left', color: '#1c2250', background: '#fff' }}>
-                      <div style={{ flex: 1, padding: '14px 18px', minWidth: 0 }}>
-                        <div style={{ fontSize: 11, letterSpacing: '.14em', textTransform: 'uppercase', fontWeight: 700 }}>Shine Dance Studio · Recital Ticket</div>
-                        <div style={{ fontSize: 16, fontWeight: 700, marginTop: 4, overflowWrap: 'anywhere' }}>{outcome.showName}</div>
-                        <div style={{ fontSize: 44, fontWeight: 700, lineHeight: 1.05 }}>{outcome.showTime}</div>
-                        <div style={{ fontSize: 15 }}>{ticketDateText(outcome.showDate)}</div>
-                        <div style={{ fontSize: 13, marginTop: 8, color: '#333', overflowWrap: 'anywhere' }}>{outcome.parentName}{outcome.studentName ? ` · Dancer: ${outcome.studentName}` : ''}</div>
-                      </div>
-                      <div style={{ width: 104, borderLeft: '3px dashed #1c2250', padding: '14px 8px', textAlign: 'center', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-                        <div style={{ fontSize: 11, letterSpacing: '.14em', textTransform: 'uppercase', fontWeight: 700 }}>Admit</div>
-                        <div style={{ fontSize: 48, fontWeight: 700, lineHeight: 1 }}>{outcome.confirmedCount}</div>
-                        <div style={{ fontSize: 12 }}>{outcome.confirmedCount === 1 ? 'guest' : 'guests'}</div>
-                      </div>
+                    <div style={{ margin: '20px auto', maxWidth: 520 }}>
+                      {Array.from({ length: Math.min(50, outcome.confirmedCount) }, (_, k) => (
+                        <div key={k} style={{ display: 'flex', border: '3px solid var(--navy, #1c2250)', borderRadius: 14, marginBottom: 10, textAlign: 'left', color: '#1c2250', background: '#fff' }}>
+                          <div style={{ flex: 1, padding: '10px 16px', minWidth: 0 }}>
+                            <div style={{ fontSize: 11, letterSpacing: '.14em', textTransform: 'uppercase', fontWeight: 700 }}>Shine Dance Studio · Recital Ticket</div>
+                            <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2, overflowWrap: 'anywhere' }}>{outcome.showName}</div>
+                            <div style={{ fontSize: 32, fontWeight: 700, lineHeight: 1.05 }}>{outcome.showTime}</div>
+                            <div style={{ fontSize: 14 }}>{ticketDateText(outcome.showDate)}</div>
+                            <div style={{ fontSize: 12.5, marginTop: 4, color: '#333', overflowWrap: 'anywhere' }}>{outcome.parentName}{outcome.studentName ? ` · Dancer: ${outcome.studentName}` : ''}</div>
+                          </div>
+                          <div style={{ width: 96, borderLeft: '3px dashed #1c2250', padding: '10px 6px', textAlign: 'center', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+                            <div style={{ fontSize: 11, letterSpacing: '.14em', textTransform: 'uppercase', fontWeight: 700 }}>Admit</div>
+                            <div style={{ fontSize: 36, fontWeight: 700, lineHeight: 1 }}>1</div>
+                            <div style={{ fontSize: 11.5, marginTop: 2 }}>Ticket {k + 1} of {outcome.confirmedCount}</div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                    <button className="btn-primary" onClick={() => printRecitalTicket({ showName: outcome.showName, showDate: outcome.showDate, showTime: outcome.showTime, parentName: outcome.parentName, studentName: outcome.studentName, count: outcome.confirmedCount })}>Print your ticket</button>
-                    <p style={{ fontSize: 13.5, color: 'var(--ink-soft)', marginTop: 10, whiteSpace: 'pre-line' }}>{settings?.ticket_note || 'Please bring this ticket to the show, printed or on your phone. It is good for this performance only.'}</p>
+                    <button className="btn-primary" onClick={() => printRecitalTicket({ showName: outcome.showName, showDate: outcome.showDate, showTime: outcome.showTime, parentName: outcome.parentName, studentName: outcome.studentName, count: outcome.confirmedCount })}>{outcome.confirmedCount === 1 ? 'Print your ticket' : `Print your ${outcome.confirmedCount} tickets`}</button>
+                    <p style={{ fontSize: 13.5, color: 'var(--ink-soft)', marginTop: 10, whiteSpace: 'pre-line' }}>{settings?.ticket_note || (outcome.confirmedCount === 1 ? 'Please bring this ticket to the show, printed or on your phone. It is good for this performance only.' : 'Each ticket admits one guest. If your group is arriving at different times, give each person their own ticket (they are also in your confirmation email). Good for this performance only.')}</p>
                   </>
                 )}
                 {shows && shows.length > 1 && (
@@ -1755,7 +1782,7 @@ function TicketsPage() {
                   <h3 style={{ marginTop: 18 }}>Show{shows.length === 1 ? '' : 's'}</h3>
                   <ul className="policy-list">
                     {shows.map((s) => (
-                      <li key={s.id}><strong>{s.name}</strong>{s.show_date ? ` · ${new Date(s.show_date + 'T00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}` : ''}{s.show_time ? ` · ${s.show_time}` : ''}</li>
+                      <li key={s.id}>{showLabel(s)}</li>
                     ))}
                   </ul>
                 </>
@@ -1794,7 +1821,7 @@ function TicketsPage() {
                   <option value="">Select a show…</option>
                   {shows.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name}{s.show_date ? ` — ${new Date(s.show_date + 'T00:00').toLocaleDateString()}` : ''}{s.show_time ? ` ${s.show_time}` : ''}
+                      {showLabel(s)}
                     </option>
                   ))}
                 </select>
@@ -1810,6 +1837,7 @@ function TicketsPage() {
                 <select id="fld-38" value={form.ticket_count} onChange={set('ticket_count')}>
                   {Array.from({ length: maxPerFamily }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
+                <p style={{ fontSize: 13, color: 'var(--ink-soft)', margin: '6px 0 0' }}>You get one ticket for each guest, so your group can arrive separately.</p>
               </div>
               <button className="btn-primary" onClick={submit} disabled={busy}>{busy ? 'Reserving…' : 'Reserve tickets'}</button>
             </div>
