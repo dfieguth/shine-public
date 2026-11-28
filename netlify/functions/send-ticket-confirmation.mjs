@@ -1,7 +1,9 @@
 // Shine — recital ticket confirmation email.
 //
 // Called by the public tickets page right after a family reserves. It
-// sends that family one email saying what they got.
+// sends that family one email saying what they got, with one ticket per
+// guest. The wording comes from the show they picked when Corrie gave that
+// show its own (migration 48), otherwise from the general settings.
 //
 // HOW THIS STAYS SAFE WITHOUT A LOGIN:
 // This endpoint is public (anonymous families call it), so it must not
@@ -126,28 +128,33 @@ export const handler = async (event) => {
     message = fill(claim.waitlist_body || DEFAULT_WAITLIST_BODY)
   }
 
-  // The ticket itself, in the email, so a family can print the email or
-  // show it on a phone at the door. Built with a plain table and inline
-  // styles because that is what email programs render reliably. Only for
-  // confirmed tickets: a waitlisted family has no seats to show a ticket for.
-  const ticketHtml = confirmed > 0 ? `
-        <table role="presentation" cellpadding="0" cellspacing="0" style="border:3px solid #1c2250;border-radius:12px;margin:22px 0 6px;color:#1c2250;font-family:Georgia,'Times New Roman',serif;border-collapse:separate">
+  // The tickets themselves, in the email: ONE TICKET PER GUEST, each
+  // "Admit 1" and numbered ("Ticket 2 of 6"), so a family arriving at
+  // different times can split them up and nobody has to explain to an
+  // usher that the rest of their group is coming later. A family can print
+  // the email or show it on a phone. Plain tables and inline styles,
+  // because that is what email programs render reliably. Only for
+  // confirmed tickets: a waitlisted family has no seats to show.
+  const oneTicket = (k) => `
+        <table role="presentation" cellpadding="0" cellspacing="0" style="border:3px solid #1c2250;border-radius:12px;margin:14px 0 0;color:#1c2250;font-family:Georgia,'Times New Roman',serif;border-collapse:separate;page-break-inside:avoid">
           <tr>
-            <td style="padding:16px 20px;vertical-align:top">
+            <td style="padding:12px 18px;vertical-align:top">
               <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:bold">Shine Dance Studio &middot; Recital Ticket</div>
-              <div style="font-size:18px;font-weight:bold;margin-top:6px">${escapeHtml(claim.show_name || 'Recital')}</div>
-              <div style="font-size:46px;font-weight:bold;line-height:1.1">${escapeHtml(claim.show_time || '')}</div>
-              <div style="font-size:17px">${escapeHtml(showDate)}</div>
-              <div style="font-size:13px;color:#333;margin-top:8px">${escapeHtml(claim.parent_name || '')}</div>
+              <div style="font-size:17px;font-weight:bold;margin-top:4px">${escapeHtml(claim.show_name || 'Recital')}</div>
+              <div style="font-size:38px;font-weight:bold;line-height:1.1">${escapeHtml(claim.show_time || '')}</div>
+              <div style="font-size:16px">${escapeHtml(showDate)}</div>
+              <div style="font-size:13px;color:#333;margin-top:6px">${escapeHtml(claim.parent_name || '')}</div>
             </td>
-            <td style="padding:16px 18px;text-align:center;vertical-align:middle;border-left:3px dashed #1c2250">
+            <td style="padding:12px 16px;text-align:center;vertical-align:middle;border-left:3px dashed #1c2250">
               <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:bold">Admit</div>
-              <div style="font-size:50px;font-weight:bold;line-height:1">${confirmed}</div>
-              <div style="font-size:12px">${confirmed === 1 ? 'guest' : 'guests'}</div>
+              <div style="font-size:42px;font-weight:bold;line-height:1">1</div>
+              <div style="font-size:12px;margin-top:4px;white-space:nowrap">Ticket ${k} of ${confirmed}</div>
             </td>
           </tr>
-        </table>
-        <p style="font-size:13px;color:#555;margin:0 0 4px">This is your ticket. Print this email or show it on your phone at the door. Good for this performance only.</p>` : ''
+        </table>`
+  const ticketHtml = confirmed > 0 ? `
+        <div style="margin:22px 0 6px">${Array.from({ length: Math.min(confirmed, 50) }, (_, i) => oneTicket(i + 1)).join('')}</div>
+        <p style="font-size:13px;color:#555;margin:10px 0 4px">${confirmed === 1 ? 'This is your ticket.' : `These are your ${confirmed} tickets, one for each guest.`} Print this email or show it on your phone at the door.${confirmed > 1 ? ' If your group is arriving at different times, give each person their own ticket (or forward this email).' : ''} Good for this performance only.</p>` : ''
 
   try {
     const transporter = nodemailer.createTransport({
