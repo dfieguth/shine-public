@@ -50,7 +50,19 @@ function BotTrap({ value, onChange }) {
 const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const BUCKET = 'site-photos'
 
-// Announcement banner — shows active announcements within their date window.
+// The recital settings row, read once per page and shared by the menu, the
+// banner, the footer link and the tickets page, instead of each asking
+// the database separately. Resolves to { data, error }.
+let recitalSettingsPromise = null
+function loadRecitalSettings() {
+  if (!supabase) return Promise.resolve({ data: null, error: null })
+  if (!recitalSettingsPromise) {
+    recitalSettingsPromise = supabase.from('recital_settings').select('*').eq('id', 1).maybeSingle()
+      .then(({ data, error }) => ({ data: data || null, error: error || null }), (error) => ({ data: null, error }))
+  }
+  return recitalSettingsPromise
+}
+
 // Optional recital banner on the main page (Admin → Recital → Tickets Page).
 // Shows only while the tickets page is Coming soon or Open, so it goes away
 // by itself when the page is set back to Hidden after the show.
@@ -58,7 +70,7 @@ function RecitalBanner() {
   const [settings, setSettings] = useState(null)
   useEffect(() => {
     if (!supabase) return
-    supabase.from('recital_settings').select('*').eq('id', 1).maybeSingle().then(({ data, error }) => {
+    loadRecitalSettings().then(({ data, error }) => {
       if (error) { console.error('RecitalBanner: could not read recital settings —', error); return }
       setSettings(data || null)
     })
@@ -69,7 +81,7 @@ function RecitalBanner() {
   const text = settings.home_banner_text || (mode === 'open' ? 'Recital tickets are open! Reserve your seats.' : 'Recital tickets are coming soon.')
   return (
     <div className="recital-banner">
-      <p><span>{text}</span> <a href="/tickets">{mode === 'open' ? 'Reserve tickets' : 'Learn more'} →</a></p>
+      <p><span>{text}</span> <a href="/tickets">{mode === 'open' ? (settings.issue_tickets === false ? 'Reserve seats' : 'Reserve tickets') : 'Learn more'} →</a></p>
     </div>
   )
 }
@@ -121,6 +133,18 @@ function Reveal({ children, className = '', id }) {
 // need the readable version of the bar from the start, not only after scrolling.
 function Nav({ alwaysSolid = false }) {
   const [solid, setSolid] = useState(false)
+  const ticketsOn = useTicketsPageEnabled()
+  // Phones and small tablets: the links fold into a Menu button. Before,
+  // the phone layout simply hid every link except Register, so phone
+  // visitors had no way to reach the Gallery, Policies, Donate, Volunteer
+  // or "Just have questions?" from the top of the page.
+  const [menuOpen, setMenuOpen] = useState(false)
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e) => { if (e.key === 'Escape') setMenuOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen])
   const [showInterest, setShowInterest] = useState(false)
   const [iForm, setIForm] = useState({ name: '', email: '', phone: '', message: '', website: '' })
   const [iBusy, setIBusy] = useState(false)
@@ -177,20 +201,34 @@ function Nav({ alwaysSolid = false }) {
   }
   return (
     <>
-      <nav className={`nav ${solid || alwaysSolid ? 'solid' : ''}`}>
+      <nav className={`nav ${solid || alwaysSolid || menuOpen ? 'solid' : ''}${menuOpen ? ' menu-open' : ''}`}>
         <div className="nav-in">
           <a href="/" className="logo">Shine<span>.</span></a>
           <div className="nav-links">
             <a href="/#classes">Classes</a>
             <a href="/#instructors">Our Team</a>
             <a href="/gallery">Gallery</a>
+            {ticketsOn && <a href="/tickets">Recital Tickets</a>}
             <a href="/policies">Policies &amp; Forms</a>
             <button className="nav-text-btn" onClick={() => { setShowVol(true); setVDone(false); setVErr('') }}>Volunteer with us</button>
             <button className="nav-text-btn" onClick={() => { setShowInterest(true); setIDone(false); setIErr('') }}>Just have questions?</button>
             <a href={REGISTRATION_DONATION_URL} target="_blank" rel="noreferrer" className="nav-text-btn">Donate</a>
             <a href="/#register" className="nav-cta">Register</a>
+            <button type="button" className="nav-menu-btn" aria-expanded={menuOpen} aria-controls="nav-mobile" onClick={() => setMenuOpen((o) => !o)}>{menuOpen ? '✕ Close' : '☰ Menu'}</button>
           </div>
         </div>
+        {menuOpen && (
+          <div className="nav-mobile" id="nav-mobile">
+            <a href="/#classes" onClick={() => setMenuOpen(false)}>Classes</a>
+            <a href="/#instructors" onClick={() => setMenuOpen(false)}>Our Team</a>
+            <a href="/gallery" onClick={() => setMenuOpen(false)}>Gallery</a>
+            {ticketsOn && <a href="/tickets" onClick={() => setMenuOpen(false)}>Recital Tickets</a>}
+            <a href="/policies" onClick={() => setMenuOpen(false)}>Policies &amp; Forms</a>
+            <button type="button" onClick={() => { setMenuOpen(false); setShowVol(true); setVDone(false); setVErr('') }}>Volunteer with us</button>
+            <button type="button" onClick={() => { setMenuOpen(false); setShowInterest(true); setIDone(false); setIErr('') }}>Just have questions?</button>
+            <a href={REGISTRATION_DONATION_URL} target="_blank" rel="noreferrer" onClick={() => setMenuOpen(false)}>Donate</a>
+          </div>
+        )}
       </nav>
       {showVol && (
         <div className="vol-overlay" onClick={() => setShowVol(false)}>
@@ -209,8 +247,8 @@ function Nav({ alwaysSolid = false }) {
                 {vErr && <div className="vol-err">{vErr}</div>}
                 <BotTrap value={vForm.website} onChange={setV('website')} />
                 <div className="vol-fg"><label htmlFor="fld-1">Your name</label><input id="fld-1" maxLength={160} value={vForm.name} onChange={setV('name')} placeholder="Name" /></div>
-                <div className="vol-fg"><label htmlFor="fld-2">Email</label><input id="fld-2" type="email" value={vForm.email} onChange={setV('email')} placeholder="you@email.com" /></div>
-                <div className="vol-fg"><label htmlFor="fld-3">Phone</label><input id="fld-3" type="tel" value={vForm.phone} onChange={setV('phone')} placeholder="(000) 000-0000" /></div>
+                <div className="vol-fg"><label htmlFor="fld-2">Email</label><input id="fld-2" type="email" maxLength={254} value={vForm.email} onChange={setV('email')} placeholder="you@email.com" /></div>
+                <div className="vol-fg"><label htmlFor="fld-3">Phone</label><input id="fld-3" type="tel" maxLength={40} value={vForm.phone} onChange={setV('phone')} placeholder="(000) 000-0000" /></div>
                 <div className="vol-fg"><label htmlFor="fld-4">How would you like to help? (optional)</label><textarea id="fld-4" maxLength={4000} value={vForm.message} onChange={setV('message')} rows={3} placeholder="Greeter, Class Helper, Unlock on Monday, etc." /></div>
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 6 }}>
                   <button className="btn-outline" onClick={() => setShowVol(false)}>Cancel</button>
@@ -238,8 +276,8 @@ function Nav({ alwaysSolid = false }) {
                 {iErr && <div className="vol-err">{iErr}</div>}
                 <BotTrap value={iForm.website} onChange={setI('website')} />
                 <div className="vol-fg"><label htmlFor="fld-5">Your name</label><input id="fld-5" maxLength={160} value={iForm.name} onChange={setI('name')} placeholder="Name" /></div>
-                <div className="vol-fg"><label htmlFor="fld-6">Email</label><input id="fld-6" type="email" value={iForm.email} onChange={setI('email')} placeholder="you@email.com" /></div>
-                <div className="vol-fg"><label htmlFor="fld-7">Phone (optional)</label><input id="fld-7" type="tel" value={iForm.phone} onChange={setI('phone')} placeholder="(000) 000-0000" /></div>
+                <div className="vol-fg"><label htmlFor="fld-6">Email</label><input id="fld-6" type="email" maxLength={254} value={iForm.email} onChange={setI('email')} placeholder="you@email.com" /></div>
+                <div className="vol-fg"><label htmlFor="fld-7">Phone (optional)</label><input id="fld-7" type="tel" maxLength={40} value={iForm.phone} onChange={setI('phone')} placeholder="(000) 000-0000" /></div>
                 <div className="vol-fg"><label htmlFor="fld-8">Anything you'd like us to know? (optional)</label><textarea id="fld-8" maxLength={4000} value={iForm.message} onChange={setI('message')} rows={2} /></div>
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 6 }}>
                   <button className="btn-outline" onClick={() => setShowInterest(false)}>Cancel</button>
@@ -598,8 +636,8 @@ function Support() {
                 {err && <div className="vol-err">{err}</div>}
                 <BotTrap value={form.website} onChange={set('website')} />
                 <div className="vol-fg"><label htmlFor="fld-9">Your name</label><input id="fld-9" maxLength={160} value={form.name} onChange={set('name')} placeholder="Name" /></div>
-                <div className="vol-fg"><label htmlFor="fld-10">Email</label><input id="fld-10" type="email" value={form.email} onChange={set('email')} placeholder="you@email.com" /></div>
-                <div className="vol-fg"><label htmlFor="fld-11">Phone</label><input id="fld-11" type="tel" value={form.phone} onChange={set('phone')} placeholder="(000) 000-0000" /></div>
+                <div className="vol-fg"><label htmlFor="fld-10">Email</label><input id="fld-10" type="email" maxLength={254} value={form.email} onChange={set('email')} placeholder="you@email.com" /></div>
+                <div className="vol-fg"><label htmlFor="fld-11">Phone</label><input id="fld-11" type="tel" maxLength={40} value={form.phone} onChange={set('phone')} placeholder="(000) 000-0000" /></div>
                 <div className="vol-fg"><label htmlFor="fld-12">How would you like to help? (optional)</label><textarea id="fld-12" maxLength={4000} value={form.message} onChange={set('message')} rows={3} placeholder="Greeter, Class Helper, Unlock on Monday, etc." /></div>
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 6 }}>
                   <button className="btn-outline" onClick={() => setShowForm(false)}>Cancel</button>
@@ -1018,11 +1056,15 @@ function Register() {
   useEffect(() => {
     if (!supabase) { setClassesLoadFailed(true); return }
     ;(async () => {
-      const [{ data: cls }, { data: counts }] = await Promise.all([
-        supabase.from('classes').select('id, name, level, capacity, day_of_week, start_time, end_time, min_age, max_age').eq('active', true).order('name'),
+      const [{ data: rawCls }, { data: counts }] = await Promise.all([
+        supabase.from('classes').select('id, name, level, capacity, day_of_week, start_time, end_time, min_age, max_age, season').eq('active', true).order('name'),
         supabase.rpc('class_enrollment_counts'),
       ])
-      if (!cls || !cls.length) { setClassesLoadFailed(true); return }
+      if (!rawCls || !rawCls.length) { setClassesLoadFailed(true); return }
+      // Same rule as the schedule above: only the newest season, so a class
+      // left active from last year can never be picked on the form.
+      const regSeasons = [...new Set(rawCls.map((c) => c.season || ''))].sort().reverse()
+      const cls = regSeasons.length > 1 ? rawCls.filter((c) => (c.season || '') === regSeasons[0]) : rawCls
       const map = {}
       for (const r of counts || []) map[r.class_id] = Number(r.enrolled)
       const withDetails = cls.map((c) => {
@@ -1270,53 +1312,53 @@ function Register() {
 
               <p className="form-section-label">Parent / Guardian (Primary)</p>
               <div className="fg2">
-                <div id="field-parent_first_name" className={`fg ${highlight === 'parent_first_name' ? 'field-flash' : ''}`}><label htmlFor="fld-13">First name *</label><input id="fld-13" type="text" placeholder="First name" value={form.parent_first_name} onChange={set('parent_first_name')} required /></div>
-                <div id="field-parent_last_name" className={`fg ${highlight === 'parent_last_name' ? 'field-flash' : ''}`}><label htmlFor="fld-14">Last name *</label><input id="fld-14" type="text" placeholder="Last name" value={form.parent_last_name} onChange={set('parent_last_name')} required /></div>
+                <div id="field-parent_first_name" className={`fg ${highlight === 'parent_first_name' ? 'field-flash' : ''}`}><label htmlFor="fld-13">First name *</label><input id="fld-13" type="text" maxLength={80} placeholder="First name" value={form.parent_first_name} onChange={set('parent_first_name')} required /></div>
+                <div id="field-parent_last_name" className={`fg ${highlight === 'parent_last_name' ? 'field-flash' : ''}`}><label htmlFor="fld-14">Last name *</label><input id="fld-14" type="text" maxLength={80} placeholder="Last name" value={form.parent_last_name} onChange={set('parent_last_name')} required /></div>
               </div>
               <div className="fg2">
-                <div id="field-email" className={`fg ${highlight === 'email' ? 'field-flash' : ''}`}><label htmlFor="fld-15">Email *</label><input id="fld-15" type="email" placeholder="you@email.com" value={form.email} onChange={set('email')} required /></div>
-                <div id="field-phone" className={`fg ${highlight === 'phone' ? 'field-flash' : ''}`}><label htmlFor="fld-16">Phone *</label><input id="fld-16" type="tel" placeholder="(000) 000-0000" value={form.phone} onChange={set('phone')} required /></div>
+                <div id="field-email" className={`fg ${highlight === 'email' ? 'field-flash' : ''}`}><label htmlFor="fld-15">Email *</label><input id="fld-15" type="email" maxLength={254} placeholder="you@email.com" value={form.email} onChange={set('email')} required /></div>
+                <div id="field-phone" className={`fg ${highlight === 'phone' ? 'field-flash' : ''}`}><label htmlFor="fld-16">Phone *</label><input id="fld-16" type="tel" maxLength={40} placeholder="(000) 000-0000" value={form.phone} onChange={set('phone')} required /></div>
               </div>
 
               <p className="form-section-label">Parent / Guardian (Secondary — optional)</p>
               <div className="fg">
                 <label htmlFor="fld-17">Name</label>
-                <input id="fld-17" type="text" placeholder="Optional" value={form.secondary_parent_name} onChange={set('secondary_parent_name')} />
+                <input id="fld-17" type="text" maxLength={160} placeholder="Optional" value={form.secondary_parent_name} onChange={set('secondary_parent_name')} />
               </div>
               <div className="fg2">
-                <div className="fg"><label htmlFor="fld-18">Email</label><input id="fld-18" type="email" placeholder="Optional" value={form.secondary_parent_email} onChange={set('secondary_parent_email')} /></div>
-                <div className="fg"><label htmlFor="fld-19">Phone</label><input id="fld-19" type="tel" placeholder="Optional" value={form.secondary_parent_phone} onChange={set('secondary_parent_phone')} /></div>
+                <div className="fg"><label htmlFor="fld-18">Email</label><input id="fld-18" type="email" maxLength={254} placeholder="Optional" value={form.secondary_parent_email} onChange={set('secondary_parent_email')} /></div>
+                <div className="fg"><label htmlFor="fld-19">Phone</label><input id="fld-19" type="tel" maxLength={40} placeholder="Optional" value={form.secondary_parent_phone} onChange={set('secondary_parent_phone')} /></div>
               </div>
 
               <p className="form-section-label">Additional Family Member / Guardian (optional)</p>
               <p style={{ fontSize: 12.5, color: 'var(--ink-soft)', marginTop: -6, marginBottom: 10 }}>For a grandparent or other caregiver who should also be kept in the loop.</p>
               <div className="fg">
                 <label htmlFor="fld-20">Name</label>
-                <input id="fld-20" type="text" placeholder="Optional" value={form.tertiary_parent_name} onChange={set('tertiary_parent_name')} />
+                <input id="fld-20" type="text" maxLength={160} placeholder="Optional" value={form.tertiary_parent_name} onChange={set('tertiary_parent_name')} />
               </div>
               <div className="fg2">
-                <div className="fg"><label htmlFor="fld-21">Email</label><input id="fld-21" type="email" placeholder="Optional" value={form.tertiary_parent_email} onChange={set('tertiary_parent_email')} /></div>
-                <div className="fg"><label htmlFor="fld-22">Phone</label><input id="fld-22" type="tel" placeholder="Optional" value={form.tertiary_parent_phone} onChange={set('tertiary_parent_phone')} /></div>
+                <div className="fg"><label htmlFor="fld-21">Email</label><input id="fld-21" type="email" maxLength={254} placeholder="Optional" value={form.tertiary_parent_email} onChange={set('tertiary_parent_email')} /></div>
+                <div className="fg"><label htmlFor="fld-22">Phone</label><input id="fld-22" type="tel" maxLength={40} placeholder="Optional" value={form.tertiary_parent_phone} onChange={set('tertiary_parent_phone')} /></div>
               </div>
 
               <p className="form-section-label">Emergency Contact (other than a parent)</p>
               <div className="fg2">
-                <div id="field-emergency_contact_name" className={`fg ${highlight === 'emergency_contact_name' ? 'field-flash' : ''}`}><label htmlFor="fld-23">Name *</label><input id="fld-23" type="text" value={form.emergency_contact_name} onChange={set('emergency_contact_name')} required /></div>
-                <div id="field-emergency_contact_relationship" className={`fg ${highlight === 'emergency_contact_relationship' ? 'field-flash' : ''}`}><label htmlFor="fld-24">Relationship *</label><input id="fld-24" type="text" placeholder="e.g. Grandparent, neighbor" value={form.emergency_contact_relationship} onChange={set('emergency_contact_relationship')} required /></div>
+                <div id="field-emergency_contact_name" className={`fg ${highlight === 'emergency_contact_name' ? 'field-flash' : ''}`}><label htmlFor="fld-23">Name *</label><input id="fld-23" type="text" maxLength={160} value={form.emergency_contact_name} onChange={set('emergency_contact_name')} required /></div>
+                <div id="field-emergency_contact_relationship" className={`fg ${highlight === 'emergency_contact_relationship' ? 'field-flash' : ''}`}><label htmlFor="fld-24">Relationship *</label><input id="fld-24" type="text" maxLength={80} placeholder="e.g. Grandparent, neighbor" value={form.emergency_contact_relationship} onChange={set('emergency_contact_relationship')} required /></div>
               </div>
               <div id="field-emergency_contact_phone" className={`fg ${highlight === 'emergency_contact_phone' ? 'field-flash' : ''}`}>
                 <label htmlFor="fld-25">Phone *</label>
-                <input id="fld-25" type="tel" value={form.emergency_contact_phone} onChange={set('emergency_contact_phone')} required />
+                <input id="fld-25" type="tel" maxLength={40} value={form.emergency_contact_phone} onChange={set('emergency_contact_phone')} required />
               </div>
 
               <p className="form-section-label">Dancer</p>
               <div className="fg2">
-                <div id="field-student_first_name" className={`fg ${highlight === 'student_first_name' ? 'field-flash' : ''}`}><label htmlFor="fld-26">First name *</label><input id="fld-26" type="text" placeholder="First name" value={form.student_first_name} onChange={set('student_first_name')} required /></div>
-                <div id="field-student_last_name" className={`fg ${highlight === 'student_last_name' ? 'field-flash' : ''}`}><label htmlFor="fld-27">Last name *</label><input id="fld-27" type="text" placeholder="Last name" value={form.student_last_name} onChange={set('student_last_name')} required /></div>
+                <div id="field-student_first_name" className={`fg ${highlight === 'student_first_name' ? 'field-flash' : ''}`}><label htmlFor="fld-26">First name *</label><input id="fld-26" type="text" maxLength={80} placeholder="First name" value={form.student_first_name} onChange={set('student_first_name')} required /></div>
+                <div id="field-student_last_name" className={`fg ${highlight === 'student_last_name' ? 'field-flash' : ''}`}><label htmlFor="fld-27">Last name *</label><input id="fld-27" type="text" maxLength={80} placeholder="Last name" value={form.student_last_name} onChange={set('student_last_name')} required /></div>
               </div>
               <div className="fg2">
-                <div id="field-student_grade" className={`fg ${highlight === 'student_grade' ? 'field-flash' : ''}`}><label htmlFor="fld-28">Grade *</label><input id="fld-28" type="text" placeholder="e.g. 4th" value={form.student_grade} onChange={set('student_grade')} required /></div>
-                <div id="field-student_age" className={`fg ${highlight === 'student_age' ? 'field-flash' : ''}`}><label htmlFor="fld-29">Age *</label><input id="fld-29" type="text" placeholder="e.g. 8" value={form.student_age} onChange={set('student_age')} required /></div>
+                <div id="field-student_grade" className={`fg ${highlight === 'student_grade' ? 'field-flash' : ''}`}><label htmlFor="fld-28">Grade *</label><input id="fld-28" type="text" maxLength={40} placeholder="e.g. 4th" value={form.student_grade} onChange={set('student_grade')} required /></div>
+                <div id="field-student_age" className={`fg ${highlight === 'student_age' ? 'field-flash' : ''}`}><label htmlFor="fld-29">Age *</label><input id="fld-29" type="text" maxLength={20} placeholder="e.g. 8" value={form.student_age} onChange={set('student_age')} required /></div>
               </div>
               <div id="field-student_birthday" className={`fg ${highlight === 'student_birthday' ? 'field-flash' : ''}`}>
                 <label htmlFor="fld-30">Student birthday *</label>
@@ -1430,7 +1472,7 @@ function useTicketsPageEnabled() {
   useEffect(() => {
     if (!supabase) { setOn(false); return }
     let live = true
-    supabase.from('recital_settings').select('*').eq('id', 1).maybeSingle().then(({ data, error }) => {
+    loadRecitalSettings().then(({ data, error }) => {
       if (!live) return
       if (error) { console.error('Footer: could not read recital settings —', error); setOn(true); return }
       setOn(ticketsPageMode(data) !== 'hidden')
@@ -1558,6 +1600,8 @@ function printRecitalTicket(tk) {
   w.document.close(); w.focus(); w.print()
 }
 
+const plural = (n, word) => `${n} ${word}${Number(n) === 1 ? '' : 's'}`
+
 // How a show is named on the page. Corrie often puts the day in the show's
 // name ("Saturday Feb 20th"), so the date is only added when the name does
 // not already mention the month, and the time only when the name does not
@@ -1586,13 +1630,19 @@ function TicketsPage() {
   const [err, setErr] = useState('')
   const [done, setDone] = useState(false)
   const [outcome, setOutcome] = useState(null) // { status: 'confirmed' | 'waitlist', showName }
+  const [website, setWebsite] = useState('') // bot trap, see BotTrap
+  useEffect(() => {
+    const before = document.title
+    document.title = 'Recital Tickets | Shine Dance Studio'
+    return () => { document.title = before }
+  }, [])
 
   useEffect(() => {
     if (!supabase) { setLoadErr('not configured'); setShows([]); return }
     ;(async () => {
       const [s, st] = await Promise.all([
         supabase.from('recital_shows').select('*').eq('active', true).order('sort_order').order('show_date'),
-        supabase.from('recital_settings').select('*').eq('id', 1).maybeSingle(),
+        loadRecitalSettings(),
       ])
       if (s.error) { console.error('TicketsPage: could not load shows —', s.error); setLoadErr(s.error.message) }
       setShows(s.data || [])
@@ -1611,6 +1661,12 @@ function TicketsPage() {
   const maxPerFamily = Math.min(50, Math.max(1, Number(settings?.max_per_family) || 6))
   const capScope = settings?.family_cap_scope || ((settings?.capacity_mode || 'per_show') === 'per_show' ? 'per_show' : 'total')
   const pageMode = ticketsPageMode(settings)
+  // Corrie can switch tickets off (Recital > Tickets & Shows > Seats &
+  // Release). Then a reservation is just a head count: no tickets to print
+  // or check, the family gives their name at the door. Missing setting
+  // (migration 49 not run) means tickets, as before.
+  const issueTickets = settings?.issue_tickets !== false
+  const unit = issueTickets ? 'ticket' : 'seat'
   const pageOff = pageMode !== 'open'
   // Keep the chosen count valid if the limit is lower than the default pick.
   useEffect(() => {
@@ -1638,6 +1694,8 @@ function TicketsPage() {
     const count = Number(form.ticket_count)
     if (!count || count < 1 || count > maxPerFamily) { setErr(maxPerFamily === 1 ? 'Each family can reserve 1 ticket.' : `Please choose between 1 and ${maxPerFamily} tickets.`); return }
     if (pageOff) { setErr("Reservations aren't open yet. Please check back soon."); return }
+    // A form-filling bot fills the hidden box. Pretend it worked and save nothing.
+    if (website) { setOutcome({ confirmedCount: 0, waitlistCount: 0, showName: 'the show', requested: count, showDate: '', showTime: '', parentName: '', studentName: '' }); setDone(true); return }
     if (!supabase) { setErr('Reservations aren\'t connected yet. Please email Corrie at shineGHFC@gmail.com and she\'ll get you set up.'); return }
     setBusy(true)
 
@@ -1710,26 +1768,41 @@ function TicketsPage() {
         <div className="policies-in">
           <a href="/" className="policies-back">← Back to Shine</a>
           <span className="eyebrow">Recital</span>
-          <h1>{pageMode === 'open' ? (settings?.page_title || 'Reserve your recital tickets') : 'Recital tickets'}</h1>
+          <h1>{pageMode === 'open' ? (settings?.page_title || (issueTickets ? 'Reserve your recital tickets' : 'Reserve your recital seats')) : 'Recital tickets'}</h1>
           {done ? (
             <div className="form-card">
               <div className="form-ok">
-                <div className="big">{outcome.confirmedCount > 0 ? '🎟️' : '⏳'}</div>
+                <div className="big">{outcome.confirmedCount > 0 ? (issueTickets ? '🎟️' : '✅') : '⏳'}</div>
                 <h3>
                   {outcome.waitlistCount === 0
-                    ? "You're confirmed!"
+                    ? (issueTickets ? "You're confirmed!" : "You're on the list!")
                     : outcome.confirmedCount === 0
                       ? "You're on the waitlist"
                       : "Partly confirmed"}
                 </h3>
                 {outcome.waitlistCount === 0 ? (
-                  <p>{outcome.confirmedCount} ticket{outcome.confirmedCount === 1 ? '' : 's'} reserved for {outcome.showName}. We'll see you there!</p>
+                  <p>{plural(outcome.confirmedCount, unit)} reserved for {outcome.showName}. We'll see you there!</p>
                 ) : outcome.confirmedCount === 0 ? (
-                  <p>{outcome.showName} is currently full, so all {outcome.requested} ticket{outcome.requested === 1 ? '' : 's'} you requested are on the waitlist. If seats open up, Corrie will reach out.</p>
+                  <p>{outcome.showName} is currently full, so all {plural(outcome.requested, unit)} you requested are on the waitlist. If seats open up, Corrie will reach out.</p>
                 ) : (
-                  <p>{outcome.showName} had room for {outcome.confirmedCount} of the {outcome.requested} tickets you requested, so {outcome.confirmedCount === 1 ? '1 ticket is' : `${outcome.confirmedCount} tickets are`} confirmed. The remaining {outcome.waitlistCount} {outcome.waitlistCount === 1 ? 'is' : 'are'} on the waitlist, and Corrie will reach out if more seats open up.</p>
+                  <p>{outcome.showName} had room for {outcome.confirmedCount} of the {plural(outcome.requested, unit)} you requested, so {outcome.confirmedCount === 1 ? `1 ${unit} is` : `${outcome.confirmedCount} ${unit}s are`} confirmed. The remaining {outcome.waitlistCount} {outcome.waitlistCount === 1 ? 'is' : 'are'} on the waitlist, and Corrie will reach out if more seats open up.</p>
                 )}
-                {outcome.confirmedCount > 0 && (
+                {outcome.confirmedCount > 0 && !issueTickets && (
+                  // Reservation only: no tickets to print or bring. The family
+                  // just gives their name at the door.
+                  <>
+                    <div style={{ margin: '20px auto', maxWidth: 460, border: '3px solid var(--navy, #1c2250)', borderRadius: 14, padding: '14px 18px', textAlign: 'left', color: '#1c2250', background: '#fff' }}>
+                      <div style={{ fontSize: 11, letterSpacing: '.14em', textTransform: 'uppercase', fontWeight: 700 }}>Shine Dance Studio · Recital Reservation</div>
+                      <div style={{ fontSize: 15, fontWeight: 700, marginTop: 4, overflowWrap: 'anywhere' }}>{outcome.showName}</div>
+                      <div style={{ fontSize: 30, fontWeight: 700, lineHeight: 1.1 }}>{outcome.showTime}</div>
+                      <div style={{ fontSize: 14 }}>{ticketDateText(outcome.showDate)}</div>
+                      <div style={{ fontSize: 18, fontWeight: 700, marginTop: 8 }}>{plural(outcome.confirmedCount, 'seat')} reserved</div>
+                      <div style={{ fontSize: 13, marginTop: 2, color: '#333', overflowWrap: 'anywhere' }}>Under the name {outcome.parentName}{outcome.studentName ? ` · Dancer: ${outcome.studentName}` : ''}</div>
+                    </div>
+                    <p style={{ fontSize: 13.5, color: 'var(--ink-soft)', marginTop: 10, whiteSpace: 'pre-line' }}>{settings?.ticket_note || 'No ticket needed. Just give the name you reserved under at the door.'}</p>
+                  </>
+                )}
+                {outcome.confirmedCount > 0 && issueTickets && (
                   <>
                     <div style={{ margin: '20px auto', maxWidth: 520 }}>
                       {Array.from({ length: Math.min(50, outcome.confirmedCount) }, (_, k) => (
@@ -1750,7 +1823,7 @@ function TicketsPage() {
                       ))}
                     </div>
                     <button className="btn-primary" onClick={() => printRecitalTicket({ showName: outcome.showName, showDate: outcome.showDate, showTime: outcome.showTime, parentName: outcome.parentName, studentName: outcome.studentName, count: outcome.confirmedCount })}>{outcome.confirmedCount === 1 ? 'Print your ticket' : `Print your ${outcome.confirmedCount} tickets`}</button>
-                    <p style={{ fontSize: 13.5, color: 'var(--ink-soft)', marginTop: 10, whiteSpace: 'pre-line' }}>{settings?.ticket_note || (outcome.confirmedCount === 1 ? 'Please bring this ticket to the show, printed or on your phone. It is good for this performance only.' : 'Each ticket admits one guest. If your group is arriving at different times, give each person their own ticket (they are also in your confirmation email). Good for this performance only.')}</p>
+                    <p style={{ fontSize: 13.5, color: 'var(--ink-soft)', marginTop: 10, whiteSpace: 'pre-line' }}>{settings?.ticket_note || (outcome.confirmedCount === 1 ? 'Please bring this ticket to the show, printed or on your phone. It is good for this performance only.' : `Each ticket admits one guest. If your group is arriving at different times, give each person their own ticket${settings?.emails_enabled ? ' (they are also in your confirmation email)' : ''}. Good for this performance only.`)}</p>
                   </>
                 )}
                 {shows && shows.length > 1 && (
@@ -1805,15 +1878,16 @@ function TicketsPage() {
                 </div>
               )}
               {settings?.page_notes && <div style={{ marginBottom: 16 }}><PolicyBody text={settings.page_notes} /></div>}
+              <BotTrap value={website} onChange={(e) => setWebsite(e.target.value)} />
               <h3>Reservation details</h3>
               {err && <div className="form-err">{err}</div>}
               <div className="fg2">
-                <div className="fg"><label htmlFor="fld-32">Your name *</label><input id="fld-32" type="text" value={form.parent_name} onChange={set('parent_name')} /></div>
-                <div className="fg"><label htmlFor="fld-33">Dancer's name *</label><input id="fld-33" type="text" value={form.student_name} onChange={set('student_name')} /></div>
+                <div className="fg"><label htmlFor="fld-32">Your name *</label><input id="fld-32" type="text" maxLength={80} value={form.parent_name} onChange={set('parent_name')} /></div>
+                <div className="fg"><label htmlFor="fld-33">Dancer's name *</label><input id="fld-33" type="text" maxLength={80} value={form.student_name} onChange={set('student_name')} /></div>
               </div>
               <div className="fg2">
-                <div className="fg"><label htmlFor="fld-34">Email *</label><input id="fld-34" type="email" value={form.email} onChange={set('email')} /></div>
-                <div className="fg"><label htmlFor="fld-35">Phone *</label><input id="fld-35" type="tel" value={form.phone} onChange={set('phone')} /></div>
+                <div className="fg"><label htmlFor="fld-34">Email *</label><input id="fld-34" type="email" maxLength={200} value={form.email} onChange={set('email')} /></div>
+                <div className="fg"><label htmlFor="fld-35">Phone *</label><input id="fld-35" type="tel" maxLength={40} value={form.phone} onChange={set('phone')} /></div>
               </div>
               <div className="fg">
                 <label htmlFor="fld-36">Which show? *</label>
@@ -1833,13 +1907,13 @@ function TicketsPage() {
                 </div>
               )}
               <div className="fg">
-                <label htmlFor="fld-38">How many tickets? ({maxPerFamily} max per family{capScope === 'per_show' ? ', per show' : ''}) *</label>
+                <label htmlFor="fld-38">{issueTickets ? 'How many tickets?' : 'How many seats?'} ({maxPerFamily} max per family{capScope === 'per_show' ? ', per show' : ''}) *</label>
                 <select id="fld-38" value={form.ticket_count} onChange={set('ticket_count')}>
                   {Array.from({ length: maxPerFamily }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
-                <p style={{ fontSize: 13, color: 'var(--ink-soft)', margin: '6px 0 0' }}>You get one ticket for each guest, so your group can arrive separately.</p>
+                <p style={{ fontSize: 13, color: 'var(--ink-soft)', margin: '6px 0 0' }}>{issueTickets ? 'You get one ticket for each guest, so your group can arrive separately.' : 'Count everyone who needs a seat, including you. No tickets: just give your name at the door.'}</p>
               </div>
-              <button className="btn-primary" onClick={submit} disabled={busy}>{busy ? 'Reserving…' : 'Reserve tickets'}</button>
+              <button className="btn-primary" onClick={submit} disabled={busy}>{busy ? 'Reserving…' : (issueTickets ? 'Reserve tickets' : 'Reserve seats')}</button>
             </div>
           )}
         </div>
@@ -1858,6 +1932,11 @@ function PoliciesPage() {
   // on the roster. Telling a parent there's nothing to read when that rule
   // exists is worse than showing an honest error.
   const [loadFailed, setLoadFailed] = useState(false)
+  useEffect(() => {
+    const before = document.title
+    document.title = 'Policies & Forms | Shine Dance Studio'
+    return () => { document.title = before }
+  }, [])
   useEffect(() => {
     if (!supabase) { setLoadFailed(true); setSections([]); return }
     ;(async () => {

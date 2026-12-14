@@ -40,7 +40,19 @@ button{font-family:inherit;cursor:pointer}
 .nav.solid .nav-links a:hover{color:var(--pine)}
 .nav-cta{background:var(--brass);color:#fff!important;padding:9px 18px;border-radius:30px;font-weight:500;font-size:14px;text-shadow:none!important}
 .nav-cta:hover{background:var(--brass-dark)}
-@media(max-width:760px){.nav-links a:not(.nav-cta){display:none}}
+/* Phones and small tablets: links fold into the Menu button (see Nav). */
+.nav-menu-btn{display:none;background:none;border:1.5px solid rgba(255,255,255,.75);color:#fff;border-radius:30px;padding:7px 14px;font:inherit;font-size:14px;font-weight:500;cursor:pointer;text-shadow:0 1px 10px rgba(0,0,0,.3)}
+.nav.solid .nav-menu-btn{border-color:var(--line);color:var(--ink);text-shadow:none}
+.nav-mobile{display:none}
+.nav.menu-open{background:var(--cream,#faf6ec);backdrop-filter:none}
+@media(max-width:980px){
+  .nav-links{gap:10px}
+  .nav-links a:not(.nav-cta),.nav-links .nav-text-btn{display:none}
+  .nav-menu-btn{display:inline-block}
+  .nav-mobile{display:flex;flex-direction:column;max-width:1140px;margin:0 auto;padding:4px 24px 16px;max-height:calc(100vh - 70px);overflow-y:auto}
+  .nav-mobile a,.nav-mobile button{display:block;text-align:left;background:none;border:none;border-top:1px solid var(--line);padding:13px 2px;font:inherit;font-size:16px;color:var(--ink);text-decoration:none;cursor:pointer}
+  .nav-mobile a:hover,.nav-mobile button:hover{color:var(--pine)}
+}
 
 /* ---------- Hero ---------- */
 .hero{position:relative;min-height:88vh;display:flex;align-items:center;color:#fff;overflow:hidden}
@@ -296,7 +308,7 @@ footer{background:var(--pine-deep);color:#bcd4cb;padding:52px 24px 34px}
 .nav-text-btn{background:none;border:none;padding:0;font:inherit;font-size:14.5px;color:#fff;text-decoration:none;cursor:pointer;text-shadow:0 1px 10px rgba(0,0,0,.3);transition:color .15s}
 .nav.solid .nav-text-btn{color:var(--ink-soft);text-shadow:none}
 .nav-text-btn:hover{color:var(--brass)}
-@media(max-width:760px){.nav-text-btn{display:none}}
+
 
 /* Registration confirmation: per-class enrolled/waitlisted outcomes */
 .outcome-list{margin:16px 0;display:flex;flex-direction:column;gap:8px}
