@@ -52,3 +52,9 @@ These are not editable from the admin. Changing them needs a code edit:
 - Contact: Corrie Villa, shineGHFC@gmail.com (shown on the forms and used as the email signature)
 - Church: 11818 La Mirada Blvd., La Mirada, CA 90638
 - The donation link (`REGISTRATION_DONATION_URL` in `src/App.jsx`)
+
+## Menu on phones and tablets
+Below 980px wide the top links fold into a Menu button (Classes, Our Team, Gallery, Recital Tickets when the tickets page is on, Policies & Forms, Volunteer, Just have questions?, Donate). Register stays visible.
+
+## Recital: tickets or reservation only
+When `recital_settings.issue_tickets` is false (migration 49), the tickets page asks "How many seats?", shows a reservation confirmation instead of tickets, and the confirmation email has a reservation box instead of tickets. Missing setting means tickets.
