@@ -27,10 +27,12 @@
 // made. So this cannot be used to send Shine-branded email to an
 // arbitrary address with arbitrary text, which the older version could.
 //
-// LEGACY CALLS: a browser tab still showing the previous version of the
-// site sends the whole form instead of an id. Those are still honored for
-// the internal alert to Corrie only, so no registration goes unnoticed,
-// but NEVER for an email to any address the browser supplies.
+// OLDER CALLS: the version of the site from before registration ids sent
+// the whole form instead of an id. Those were honored for a while for the
+// alert to Corrie only. Every open tab from that time is long gone, and
+// keeping that door open let anyone on the internet drop an alert email
+// with made-up text into Corrie's inbox as often as they liked, so it is
+// now refused. Every real registration sends an id.
 //
 // Also needs VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY, which are
 // already set on this site. No service-role key is used here, and this
@@ -113,9 +115,7 @@ export const handler = async (event) => {
     meetingsRequired = claim.meetings_required !== false
     trusted = true
   } else {
-    r = body.record || {}
-    outcomes = Array.isArray(body.outcomes) ? body.outcomes.slice(0, 50) : []
-    meetingLabels = body.meeting_labels || {}
+    return json(400, { ok: false, error: 'Missing registration id' })
   }
 
   // Reject obviously empty submissions before doing any work.
@@ -188,7 +188,6 @@ export const handler = async (event) => {
       ...classLines.map((l) => `  • ${l}`),
       '',
       meetingsRequired ? (meetings ? `Parent meeting selected: ${meetings}` : 'No parent meeting selected') : null,
-      trusted ? null : '(Sent from an older copy of the website still open in someone\'s browser. No confirmation went to the parent.)',
       r.wants_donation ? 'Interested in donating' : null,
     ].filter((l) => l !== null)
 

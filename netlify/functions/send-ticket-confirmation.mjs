@@ -100,10 +100,18 @@ export const handler = async (event) => {
     return json(200, { ok: true, sent: false, reason: 'bad_address' })
   }
 
+  // Tickets or reservation only (Recital > Tickets & Shows > Seats &
+  // Release, migration 49). Anything unreadable means tickets, as before.
+  let issueTickets = true
+  try {
+    const res = await fetch(`${supabaseUrl}/rest/v1/recital_settings?id=eq.1&select=issue_tickets`, { headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${supabaseAnonKey}` } })
+    if (res.ok) { const rows = await res.json(); if (rows?.[0]?.issue_tickets === false) issueTickets = false }
+  } catch (e) { console.error('send-ticket-confirmation: could not read the tickets setting, sending tickets —', e) }
+
   const confirmed = Number(claim.confirmed) || 0
   const waitlisted = Number(claim.waitlisted) || 0
   const showDate = claim.show_date
-    ? new Date(claim.show_date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })
+    ? new Date(claim.show_date + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
     : 'the scheduled date'
   const fill = (text) => String(text || '')
     .replaceAll('{parent_name}', claim.parent_name || 'there')
@@ -115,12 +123,17 @@ export const handler = async (event) => {
 
   // All wording comes from the admin (Recital Tickets > Settings &
   // Release), with built-in text as the fallback when a box is blank.
-  let subject, message
+  let subject, message, textTickets = ''
   if (confirmed > 0) {
     subject = fill(claim.subject || DEFAULT_SUBJECT)
     message = fill(claim.body || DEFAULT_BODY)
     // Part of the request was waitlisted: add the waitlist line.
     if (waitlisted > 0) message += '\n\n' + fill(claim.waitlist_note || DEFAULT_WAITLIST_NOTE)
+    // The plain-text copy of the email (shown by some email programs) gets
+    // a short ticket line too, since it cannot show the ticket pictures.
+    textTickets = issueTickets
+      ? `\n\nYour tickets: ${confirmed} (each admits one guest) for ${claim.show_name || 'the recital'}, ${showDate} at ${claim.show_time || 'the scheduled time'}. Show this email at the door.`
+      : `\n\nReserved: ${confirmed} seat${confirmed === 1 ? '' : 's'} for ${claim.show_name || 'the recital'}, ${showDate} at ${claim.show_time || 'the scheduled time'}, under the name ${claim.parent_name || ''}. No ticket needed: just give your name at the door.`
   } else {
     // Nothing confirmed, so the confirmation wording would be wrong. The
     // separate waitlist email goes out instead.
@@ -152,7 +165,19 @@ export const handler = async (event) => {
             </td>
           </tr>
         </table>`
-  const ticketHtml = confirmed > 0 ? `
+  const reservationHtml = `
+        <table role="presentation" cellpadding="0" cellspacing="0" style="border:3px solid #1c2250;border-radius:12px;margin:22px 0 6px;color:#1c2250;font-family:Georgia,'Times New Roman',serif;border-collapse:separate">
+          <tr><td style="padding:12px 18px">
+            <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:bold">Shine Dance Studio &middot; Recital Reservation</div>
+            <div style="font-size:17px;font-weight:bold;margin-top:4px">${escapeHtml(claim.show_name || 'Recital')}</div>
+            <div style="font-size:34px;font-weight:bold;line-height:1.1">${escapeHtml(claim.show_time || '')}</div>
+            <div style="font-size:16px">${escapeHtml(showDate)}</div>
+            <div style="font-size:18px;font-weight:bold;margin-top:8px">${confirmed} seat${confirmed === 1 ? '' : 's'} reserved</div>
+            <div style="font-size:13px;color:#333;margin-top:2px">Under the name ${escapeHtml(claim.parent_name || '')}</div>
+          </td></tr>
+        </table>
+        <p style="font-size:13px;color:#555;margin:10px 0 4px">No ticket needed. Just give the name you reserved under at the door.</p>`
+  const ticketHtml = confirmed > 0 && !issueTickets ? reservationHtml : confirmed > 0 ? `
         <div style="margin:22px 0 6px">${Array.from({ length: Math.min(confirmed, 50) }, (_, i) => oneTicket(i + 1)).join('')}</div>
         <p style="font-size:13px;color:#555;margin:10px 0 4px">${confirmed === 1 ? 'This is your ticket.' : `These are your ${confirmed} tickets, one for each guest.`} Print this email or show it on your phone at the door.${confirmed > 1 ? ' If your group is arriving at different times, give each person their own ticket (or forward this email).' : ''} Good for this performance only.</p>` : ''
 
@@ -167,7 +192,7 @@ export const handler = async (event) => {
       to: claim.email,
       replyTo: gmailAddress,
       subject: subject.replace(/[\r\n]+/g, ' ').slice(0, 200),
-      text: message,
+      text: message + textTickets,
       html: `<div style="font-family:Segoe UI,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#222">
         ${escapeHtml(message).replace(/\n/g, '<br>')}
         ${ticketHtml}
